@@ -59,6 +59,45 @@ test('config validator rejects out-of-range faults and unknown bug modes', () =>
   assert.ok(validateConfig({ seed: 'x', faults: { drop: 0.2 }, bugMode: 'early-commit' }).ok);
 });
 
+test('config validator bounds nodeCount', () => {
+  for (const bad of [1e8, 26, 0, 2.5, '5']) {
+    const v = validateConfig({ nodeCount: bad });
+    assert.ok(!v.ok, `nodeCount ${bad} must be rejected`);
+    assert.ok(v.errors.some((e) => /nodeCount/.test(e)));
+  }
+  assert.ok(validateConfig({ nodeCount: 3 }).ok);
+  assert.ok(validateConfig({ nodeCount: 5 }).ok);
+  assert.ok(validateConfig({}).ok);
+});
+
+test('schedule node bounds follow the config nodeCount, not the default', () => {
+  // a 3-node config must reject a fault on node 4 (the replay would crash)
+  const small = validateConfig({
+    nodeCount: 3,
+    schedule: [{ at: 100, action: 'restart', args: { node: 4 } }],
+  });
+  assert.ok(!small.ok);
+  assert.ok(small.errors.some((e) => /0-2/.test(e)));
+  // and a 7-node config must accept nodes 5 and 6
+  const big = validateConfig({
+    nodeCount: 7,
+    schedule: [{ at: 100, action: 'crash', args: { node: 6 } }],
+  });
+  assert.ok(big.ok);
+});
+
+test('an imported recording with a huge nodeCount is rejected, not replayed', () => {
+  const v = validateTraceFile({
+    tool: 'detrace',
+    config: { seed: 'x', nodeCount: 100000000 },
+    stepped_events: 10,
+    digest: '0123456789abcdef',
+    trace: [],
+  });
+  assert.ok(!v.ok);
+  assert.ok(v.errors.some((e) => /nodeCount/.test(e)));
+});
+
 // ---------- share token round-trip ----------
 
 test('share token round-trips a full custom config', () => {

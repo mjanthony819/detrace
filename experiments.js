@@ -43,8 +43,21 @@ export function validateConfig(cfg, nodeCount = 5) {
       cfg.bugMode !== 'early-commit' && cfg.bugMode !== 'no-log-check') {
     errors.push(`unknown bug mode "${cfg.bugMode}"`);
   }
+  // nodeCount is an engine knob (DEFAULTS.nodeCount) and imported configs are
+  // untrusted: an unbounded count would let a recording make the replay
+  // allocate an arbitrary number of nodes. Keep it small and integral.
+  let effectiveNodeCount = nodeCount;
+  if (cfg.nodeCount !== undefined) {
+    if (!Number.isInteger(cfg.nodeCount) || cfg.nodeCount < 1 || cfg.nodeCount > 25) {
+      errors.push('nodeCount must be an integer between 1 and 25');
+    } else {
+      effectiveNodeCount = cfg.nodeCount;
+    }
+  }
   if (cfg.schedule !== undefined) {
-    errors.push(...validateSchedule(cfg.schedule, nodeCount).errors);
+    // schedule node bounds follow the config's own nodeCount: a 3-node config
+    // must not accept a fault on node 4, which would crash the replay
+    errors.push(...validateSchedule(cfg.schedule, effectiveNodeCount).errors);
   }
   return { ok: errors.length === 0, errors };
 }
