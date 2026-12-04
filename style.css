@@ -9,8 +9,8 @@
   --ok: #2b7a3d;
   --bad: #b3261e;
   --line: 2px solid var(--ink);
-  --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
-  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: Geist Mono,ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans: Geist,system-ui,-apple-system,sans-serif;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
