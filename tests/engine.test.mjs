@@ -91,6 +91,35 @@ test('clean run: cluster elects one leader and commits client writes', () => {
   assert.ok(r.commits >= 5, `expected committed writes, got ${r.commits}`);
 });
 
+test("client ack requires the write's own applied entry, not a stale duplicate value", () => {
+  // Regression: the ack check used to match only kv[key] === value. Seed
+  // ack-scan-93 with a single-key pool draws alpha=2216 for two consecutive
+  // client writes, so the second write could be "acknowledged" off the first
+  // write's committed value while its own entry never replicated.
+  const sim = new Simulation({ seed: 'ack-scan-93', keyPool: ['alpha'] });
+  let cutAt = null;
+  // Let the first alpha=2216 write commit and acknowledge legitimately, then
+  // cut all message delivery before the second identical write goes out.
+  while (cutAt === null) {
+    sim.step();
+    const last = sim.trace[sim.trace.length - 1];
+    if (last && last.kind === 'client' && /alpha=2216 acknowledged/.test(last.text)) {
+      sim.cfg.faults.drop = 1;
+      cutAt = last.t;
+    }
+    assert.ok(sim.steps < 5000, 'scenario setup failed: first 2216 write was never acknowledged');
+  }
+  sim.run(3000);
+  const after = sim.trace.filter((e) => e.t > cutAt);
+  const staleAcks = after.filter((e) => /acknowledged/.test(e.text) && /2216/.test(e.text));
+  assert.deepEqual(staleAcks.map((e) => e.text), [],
+    'a write reusing a committed key+value must not be acked before its own entry is applied');
+  const timeouts = after.filter((e) => /timed out/.test(e.text) && /2216/.test(e.text));
+  assert.ok(timeouts.length >= 1, 'the unreplicated 2216 write should time out while the network is cut');
+  assert.equal(after.filter((e) => e.kind === 'commit' && /2216/.test(e.text)).length, 0,
+    'no new 2216 entry can commit while all messages are dropped');
+});
+
 test('fault storm: safety invariants hold despite loss, duplication and delay spikes', () => {
   for (const seed of SEEDS) {
     const r = runScenario({ seed, faults: { drop: 0.15, dup: 0.1, delaySpike: 0.2 } }, 3000);
