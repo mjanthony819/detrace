@@ -129,6 +129,7 @@ export class Simulation {
     this.committedByIndex = new Map(); // global monitor: log index -> first committed entry id
     this.clientPending = null;
     this.clientCompleted = 0;
+    this.clientSeq = 0;         // monotonically increasing id per accepted write
 
     this.nodes = [];
     for (let i = 0; i < c.nodeCount; i++) this.nodes.push(this.#freshNode(i));
@@ -434,9 +435,9 @@ export class Simulation {
       case 'client-write': {
         const key = this.cfg.keyPool[Math.floor(this.rng() * this.cfg.keyPool.length)];
         const value = 1000 + Math.floor(this.rng() * 9000);
-        const seq = this.clientCompleted + (this.clientPending ? 1 : 0);
         const leader = this.nodes.find(n => !n.down && n.state === 'leader');
         if (leader && !this.clientPending) {
+          const seq = this.clientSeq++;
           const entry = { term: leader.currentTerm, op: { key, value, seq } };
           leader.log.push(entry);
           this.#record('client', leader.id, `client write ${key}=${value} -> N${leader.id} log[${leader.log.length - 1}]`);
@@ -447,8 +448,8 @@ export class Simulation {
           } else {
             this.#broadcastAppend(leader);
           }
-          this.clientPending = { key, value };
-          this.#schedule(this.now + 5, 'client-ack-check', { key, value, tries: 0 });
+          this.clientPending = { key, value, seq };
+          this.#schedule(this.now + 5, 'client-ack-check', { key, value, seq, tries: 0 });
         } else {
           this.#record('client', -1, `client write ${key}=${value} queued (no known leader)`);
         }
@@ -456,13 +457,19 @@ export class Simulation {
         break;
       }
       case 'client-ack-check': {
-        const applied = this.nodes.find(n => !n.down && n.kv[p.key] === p.value);
+        // Acknowledge only when THIS write's own entry has been applied somewhere.
+        // Matching kv[p.key] === p.value is not enough: if an earlier write
+        // committed the same key and value, the pending write could be
+        // acknowledged without its entry ever replicating or committing.
+        const applied = this.nodes.find(n => !n.down &&
+          n.log.some((e, i) => i <= n.lastApplied &&
+            e.op.seq === p.seq && e.op.key === p.key && e.op.value === p.value));
         if (applied) {
           this.#record('client', applied.id, `client write ${p.key}=${p.value} acknowledged via N${applied.id}`);
           this.clientPending = null;
           this.clientCompleted++;
         } else if (p.tries < 40) {
-          this.#schedule(this.now + 25, 'client-ack-check', { key: p.key, value: p.value, tries: p.tries + 1 });
+          this.#schedule(this.now + 25, 'client-ack-check', { key: p.key, value: p.value, seq: p.seq, tries: p.tries + 1 });
         } else {
           this.#record('client', -1, `client write ${p.key}=${p.value} timed out (no ack)`);
           this.clientPending = null;
