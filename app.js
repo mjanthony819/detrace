@@ -1,7 +1,7 @@
 import { Simulation, SCENARIOS } from './engine.js';
 import {
   validateSchedule, encodeConfig, decodeConfig,
-  validateTraceFile, verifyRecording, compareRuns,
+  validateTraceFile, verifyRecording, compareRuns, engineConfigFromRecording,
 } from './experiments.js';
 
 const $ = (id) => document.getElementById(id);
@@ -577,12 +577,9 @@ $('import-file').addEventListener('change', async (e) => {
   $('fault-spike').value = Math.round(((cfg.faults || {}).delaySpike || 0) * 100);
   $('bugmode').value = cfg.bugMode || '';
   syncSliderLabels();
-  state.cfg = {
-    seed: cfg.seed || 'detrace-1',
-    faults: { drop: (cfg.faults || {}).drop || 0, dup: (cfg.faults || {}).dup || 0, delaySpike: (cfg.faults || {}).delaySpike || 0 },
-    schedule: cfg.schedule || [],
-    bugMode: cfg.bugMode || null,
-  };
+  // keep the recording's engine knobs (nodeCount, keyPool, timings): replaying
+  // without them simulates a different cluster than the digest describes
+  state.cfg = engineConfigFromRecording(cfg);
   renderSchedRows();
   const check = verifyRecording(v);
   // the displayed run is our own replay, scrubbed like any live run
