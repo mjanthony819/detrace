@@ -170,6 +170,34 @@ export function decodeConfig(token) {
   return { ok: true, config, errors: [] };
 }
 
+// ---------- 2b. recording -> engine config ----------
+
+// Engine knobs a recording may carry. They change the run, so a replay that
+// drops them is a different simulation than the one the digest describes.
+export const ENGINE_KEYS = [
+  'nodeCount', 'heartbeatMs', 'electionMinMs', 'electionMaxMs',
+  'baseDelayMinMs', 'baseDelayMaxMs', 'workloadEveryMs', 'keyPool',
+];
+
+// The config the UI replays after an import. Everything the recording says
+// about the engine has to survive: replaying a 3-node recording as 5 nodes
+// produces a different digest, so the timeline would show a run that never
+// matched the verification message above it.
+export function engineConfigFromRecording(cfg) {
+  const f = cfg.faults || {};
+  const out = {
+    seed: cfg.seed || 'detrace-1',
+    faults: { drop: f.drop || 0, dup: f.dup || 0, delaySpike: f.delaySpike || 0 },
+    schedule: (cfg.schedule || []).map((i) => ({ at: i.at, action: i.action, args: JSON.parse(JSON.stringify(i.args || {})) })),
+    bugMode: cfg.bugMode || null,
+  };
+  for (const k of ENGINE_KEYS) {
+    if (cfg[k] === undefined) continue;
+    out[k] = Array.isArray(cfg[k]) ? cfg[k].slice() : cfg[k];
+  }
+  return out;
+}
+
 // ---------- 3. trace-file validation ----------
 
 // Shape-checks an exported recording WITHOUT trusting it. Returns
