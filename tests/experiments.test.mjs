@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   validateConfig, validateSchedule, encodeConfig, decodeConfig,
-  validateTraceFile, verifyRecording, compareRuns,
+  validateTraceFile, verifyRecording, compareRuns, engineConfigFromRecording,
 } from '../experiments.js';
 import { Simulation } from '../engine.js';
 
@@ -174,6 +174,48 @@ test('a genuine exported recording validates and verifies', () => {
   const check = verifyRecording(v);
   assert.ok(check.match);
   assert.equal(check.recordedDigest, rec.digest);
+});
+
+test('an imported recording keeps its engine knobs, so the shown replay is the verified one', () => {
+  // The UI replays a recording with the config it rebuilt from the file. It
+  // used to rebuild only seed/faults/schedule/bugMode, so a recording made
+  // with nodeCount 3 was displayed as the default 5-node cluster: a different
+  // run than the digest the verification message reported.
+  const cfg = { seed: 'import-knobs', nodeCount: 3, keyPool: ['alpha', 'beta'], heartbeatMs: 25 };
+  const sim = new Simulation(cfg);
+  sim.run(900);
+  const recording = {
+    tool: 'detrace',
+    config: cfg,
+    stepped_events: sim.steps,
+    digest: sim.digest(),
+    trace: sim.trace,
+  };
+  const v = validateTraceFile(recording);
+  assert.ok(v.ok, `recording should validate: ${v.errors}`);
+  assert.ok(verifyRecording(v).match, 'the recording verifies against its own config');
+
+  const replayed = new Simulation(engineConfigFromRecording(v.config));
+  replayed.run(v.steppedEvents);
+  assert.equal(replayed.digest(), sim.digest(), 'the displayed replay must reproduce the verified digest');
+});
+
+test('recording -> engine config keeps knobs and defaults the rest', () => {
+  const built = engineConfigFromRecording({
+    seed: 's', nodeCount: 7, heartbeatMs: 20, keyPool: ['k'],
+    faults: { drop: 0.1 }, schedule: [{ at: 100, action: 'heal', args: {} }], bugMode: 'early-commit',
+  });
+  assert.equal(built.nodeCount, 7);
+  assert.equal(built.heartbeatMs, 20);
+  assert.deepEqual(built.keyPool, ['k']);
+  assert.deepEqual(built.faults, { drop: 0.1, dup: 0, delaySpike: 0 });
+  assert.deepEqual(built.schedule, [{ at: 100, action: 'heal', args: {} }]);
+  assert.equal(built.bugMode, 'early-commit');
+
+  const plain = engineConfigFromRecording({ seed: 's' });
+  assert.deepEqual(Object.keys(plain).sort(), ['bugMode', 'faults', 'schedule', 'seed']);
+  assert.equal(plain.seed, 's');
+  assert.equal(plain.bugMode, null);
 });
 
 test('a tampered recording fails verification, not validation', () => {
