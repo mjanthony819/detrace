@@ -176,6 +176,52 @@ test('a genuine exported recording validates and verifies', () => {
   assert.equal(check.recordedDigest, rec.digest);
 });
 
+test('a share link carries the engine knobs, so the recipient replays the same run', () => {
+  // A link is a promise that the recipient gets the same run. It used to
+  // encode seed/faults/schedule/bugMode only, so a config with its own
+  // nodeCount or key pool came back as the default 5-node cluster.
+  const cfg = { seed: 'shared-knobs', nodeCount: 3, keyPool: ['alpha', 'beta'], heartbeatMs: 25 };
+  const sim = new Simulation(cfg);
+  sim.run(800);
+
+  const dec = decodeConfig(encodeConfig(cfg));
+  assert.ok(dec.ok, `token should decode: ${dec.errors}`);
+  assert.equal(dec.config.nodeCount, 3);
+  assert.deepEqual(dec.config.keyPool, ['alpha', 'beta']);
+  assert.equal(dec.config.heartbeatMs, 25);
+
+  const replayed = new Simulation(dec.config);
+  replayed.run(800);
+  assert.equal(replayed.digest(), sim.digest(), 'the shared link must reproduce the sender\'s digest');
+});
+
+test('a default config still shares as the short token it always was', () => {
+  const plain = { seed: 'plain', faults: { drop: 0.1, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null };
+  const dec = decodeConfig(encodeConfig(plain));
+  assert.ok(dec.ok);
+  for (const k of ['nodeCount', 'heartbeatMs', 'electionMinMs', 'electionMaxMs', 'baseDelayMinMs', 'baseDelayMaxMs', 'workloadEveryMs', 'keyPool']) {
+    assert.equal(dec.config[k], undefined, `${k} should not appear in a default token`);
+  }
+  // same bytes as a config with the defaults spelled out explicitly
+  const explicit = { ...plain, nodeCount: 5, keyPool: ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'], heartbeatMs: 40 };
+  assert.equal(encodeConfig(explicit), encodeConfig(plain));
+});
+
+test('a share token with an unusable engine knob is rejected', () => {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  for (const [wire, want] of [
+    [{ s: 'x', f: [0, 0, 0], sc: [], b: null, k: [] }, /keyPool/],
+    [{ s: 'x', f: [0, 0, 0], sc: [], b: null, k: 'alpha' }, /keyPool/],
+    [{ s: 'x', f: [0, 0, 0], sc: [], b: null, hb: 0 }, /heartbeatMs/],
+    [{ s: 'x', f: [0, 0, 0], sc: [], b: null, wk: -5 }, /workloadEveryMs/],
+    [{ s: 'x', f: [0, 0, 0], sc: [], b: null, n: 40 }, /nodeCount/],
+  ]) {
+    const dec = decodeConfig(b64(wire));
+    assert.equal(dec.ok, false, `${JSON.stringify(wire)} should be rejected`);
+    assert.ok(dec.errors.some((e) => want.test(e)), `expected a ${want} error, got ${dec.errors}`);
+  }
+});
+
 test('an imported recording keeps its engine knobs, so the shown replay is the verified one', () => {
   // The UI replays a recording with the config it rebuilt from the file. It
   // used to rebuild only seed/faults/schedule/bugMode, so a recording made
