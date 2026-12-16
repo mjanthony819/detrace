@@ -532,7 +532,7 @@ $('btn-share').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}?cfg=${token}`;
   try {
     await navigator.clipboard.writeText(url);
-    out.textContent = 'share link copied - it encodes this exact seed, faults, schedule and bug mode';
+    out.textContent = 'share link copied - it encodes this exact seed, faults, schedule, bug mode and engine settings';
     out.className = 'verify-out ok';
   } catch {
     out.textContent = `clipboard blocked; copy the link from the address bar after this navigation: ${url}`;
@@ -678,11 +678,13 @@ if (shareToken) {
     $('fault-spike').value = Math.round((cfg.faults.delaySpike || 0) * 100);
     $('bugmode').value = cfg.bugMode || '';
     syncSliderLabels();
-    state.cfg = { seed: cfg.seed, faults: { ...cfg.faults }, schedule: cfg.schedule, bugMode: cfg.bugMode };
+    // the link carries the sender's engine knobs too, or the recipient would
+    // replay a different cluster than the one that produced their digest
+    state.cfg = engineConfigFromRecording(cfg);
     markCustom('Custom experiment (shared link)');
     renderSchedRows();
     restart();
-    $('import-out').textContent = 'loaded a shared experiment link - the same seed, faults, schedule and bug mode the sender ran';
+    $('import-out').textContent = 'loaded a shared experiment link - the same seed, faults, schedule, bug mode and engine settings the sender ran';
     $('import-out').className = 'verify-out ok';
   } else {
     loadScenario('clean');
