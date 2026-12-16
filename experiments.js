@@ -16,7 +16,7 @@
  *   engine version - it is not a proof about any other engine.
  */
 
-import { Simulation } from './engine.js';
+import { Simulation, DEFAULTS } from './engine.js';
 
 export const ACTIONS = ['crash', 'restart', 'partition', 'heal'];
 
@@ -53,6 +53,25 @@ export function validateConfig(cfg, nodeCount = 5) {
     } else {
       effectiveNodeCount = cfg.nodeCount;
     }
+  }
+  // The timing knobs and the key pool also arrive from share tokens and
+  // recordings: a non-positive interval would make the event queue schedule
+  // events at the same timestamp, and an empty key pool would write
+  // undefined keys.
+  for (const k of ['heartbeatMs', 'electionMinMs', 'electionMaxMs', 'workloadEveryMs']) {
+    if (cfg[k] !== undefined && (!Number.isFinite(cfg[k]) || cfg[k] <= 0 || cfg[k] > 60000)) {
+      errors.push(`${k} must be a number between 1 and 60000 ms`);
+    }
+  }
+  for (const k of ['baseDelayMinMs', 'baseDelayMaxMs']) {
+    if (cfg[k] !== undefined && (!Number.isFinite(cfg[k]) || cfg[k] < 0 || cfg[k] > 60000)) {
+      errors.push(`${k} must be a number between 0 and 60000 ms`);
+    }
+  }
+  if (cfg.keyPool !== undefined) {
+    const ok = Array.isArray(cfg.keyPool) && cfg.keyPool.length > 0 && cfg.keyPool.length <= 100 &&
+      cfg.keyPool.every((s) => typeof s === 'string' && s.length > 0 && s.length <= 100);
+    if (!ok) errors.push('keyPool must be a non-empty list of up to 100 non-empty strings');
   }
   if (cfg.schedule !== undefined) {
     // schedule node bounds follow the config's own nodeCount: a 3-node config
@@ -118,6 +137,7 @@ export function validateSchedule(schedule, nodeCount = 5) {
 // ---------- 2. share token ----------
 
 // Compact wire shape: {s, f:[drop,dup,spike], sc:[[at,action,args],...], b}
+// plus one short key per engine knob that is not at its default (see SHORT).
 export function encodeConfig(cfg) {
   const wire = {
     s: cfg.seed ?? 'detrace-1',
@@ -125,6 +145,16 @@ export function encodeConfig(cfg) {
     sc: (cfg.schedule || []).map((i) => [i.at, i.action, i.args || {}]),
     b: cfg.bugMode || null,
   };
+  // A shared link is a promise that the recipient replays the same run, so an
+  // engine knob that changes the run has to travel with it. Only knobs that
+  // differ from the defaults are written, so an ordinary experiment keeps the
+  // short token it always had.
+  for (const k of ENGINE_KEYS) {
+    const v = cfg[k];
+    if (v === undefined) continue;
+    if (JSON.stringify(v) === JSON.stringify(DEFAULTS[k])) continue;
+    wire[SHORT[k]] = Array.isArray(v) ? v.slice() : v;
+  }
   const bytes = new TextEncoder().encode(JSON.stringify(wire));
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -159,6 +189,9 @@ export function decodeConfig(token) {
       : [],
     bugMode: wire.b ?? null,
   };
+  for (const k of ENGINE_KEYS) {
+    if (wire[SHORT[k]] !== undefined) config[k] = wire[SHORT[k]];
+  }
   const v = validateConfig(config);
   if (!v.ok) return { ok: false, errors: v.errors };
   // normalize: drop undefined fault fields
@@ -178,6 +211,13 @@ export const ENGINE_KEYS = [
   'nodeCount', 'heartbeatMs', 'electionMinMs', 'electionMaxMs',
   'baseDelayMinMs', 'baseDelayMaxMs', 'workloadEveryMs', 'keyPool',
 ];
+
+// Wire names for the share token: short, so a link with engine knobs stays
+// about as compact as one without.
+const SHORT = {
+  nodeCount: 'n', heartbeatMs: 'hb', electionMinMs: 'em', electionMaxMs: 'ex',
+  baseDelayMinMs: 'dm', baseDelayMaxMs: 'dx', workloadEveryMs: 'wk', keyPool: 'k',
+};
 
 // The config the UI replays after an import. Everything the recording says
 // about the engine has to survive: replaying a 3-node recording as 5 nodes
