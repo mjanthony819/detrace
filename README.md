@@ -50,8 +50,9 @@ runtime invariant monitors that catch safety violations the moment they happen.
   the digests compared - "recording verified" means *replay agreement*, no
   more. A verified recording loads as a scrubbable run.
 - **Share an experiment as a link**: the full config (seed + faults +
-  schedule + bug mode) is encoded into the URL, so anyone opening the link
-  replays the identical run.
+  schedule + bug mode, plus any engine setting that differs from the default,
+  such as a 3-node cluster or a custom key pool) is encoded into the URL, so
+  anyone opening the link replays the identical run.
 - **Compare two runs**: run the current config against any built-in scenario
   (same seed) or an imported recording, and get the digest match or the
   *first trace event* where the two runs diverge - the "did this change
