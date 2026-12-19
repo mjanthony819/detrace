@@ -308,6 +308,26 @@ export function verifyRecording(valid) {
 
 // ---------- 4. run comparison ----------
 
+// The config run B uses when the comparison target is a built-in scenario: the
+// scenario supplies the condition under test (faults, schedule, bug mode) and
+// the run keeps everything else from the config on screen - the seed, and
+// every engine knob. Without this the scenario branch compared a 3-node run
+// against a 5-node one and reported the node count itself as a behavioral
+// difference, at trace event 0.
+export function scenarioCompareConfig(scenario, current) {
+  const base = engineConfigFromRecording(current || {});
+  return {
+    ...base,
+    seed: (current && current.seed) || base.seed || 'detrace-1',
+    faults: { ...((scenario && scenario.faults) || {}) },
+    schedule: ((scenario && scenario.schedule) || []).map((i) => ({
+      at: i.at, action: i.action, args: JSON.parse(JSON.stringify(i.args || {})),
+    })),
+    bugMode: (scenario && scenario.bugMode) || null,
+  };
+}
+
+
 // Runs both configs for `steps` stepped events and finds the first recorded
 // trace event where they diverge. Returns
 // { match, digestA, digestB, eventsA, eventsB, firstDivergence: null | {index, a, b} }

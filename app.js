@@ -2,6 +2,7 @@ import { Simulation, SCENARIOS } from './engine.js';
 import {
   validateSchedule, encodeConfig, decodeConfig,
   validateTraceFile, verifyRecording, compareRuns, engineConfigFromRecording,
+  scenarioCompareConfig,
 } from './experiments.js';
 
 const $ = (id) => document.getElementById(id);
@@ -630,8 +631,9 @@ $('btn-compare').addEventListener('click', () => {
   } else {
     const key = sel.replace(/^scenario:/, '');
     const s = SCENARIOS[key];
-    // run B keeps the CURRENT seed: the comparison isolates the condition change
-    cfgB = { seed: $('seed').value || 'detrace-1', faults: { ...s.faults }, schedule: s.schedule || [], bugMode: s.bugMode || null };
+    // run B keeps the CURRENT seed and engine settings: the comparison
+    // isolates the condition change, not the cluster size or timing knobs
+    cfgB = scenarioCompareConfig({ ...s, seed: $('seed').value || 'detrace-1' }, currentConfig());
   }
   const steps = Math.max(100, Math.min(100000, Number($('compare-steps').value) || 2000));
   out.textContent = `running both configs for ${steps} stepped events...`;
