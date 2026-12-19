@@ -54,9 +54,10 @@ runtime invariant monitors that catch safety violations the moment they happen.
   such as a 3-node cluster or a custom key pool) is encoded into the URL, so
   anyone opening the link replays the identical run.
 - **Compare two runs**: run the current config against any built-in scenario
-  (same seed) or an imported recording, and get the digest match or the
-  *first trace event* where the two runs diverge - the "did this change
-  alter the behavior?" check.
+  (same seed and the same engine settings, so the scenario's condition is the
+  only thing that changes) or an imported recording (which brings its own
+  engine settings), and get the digest match or the *first trace event* where
+  the two runs diverge - the "did this change alter the behavior?" check.
 
 ## Honest scope
 
