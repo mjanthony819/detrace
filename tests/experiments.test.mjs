@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   validateConfig, validateSchedule, encodeConfig, decodeConfig,
   validateTraceFile, verifyRecording, compareRuns, engineConfigFromRecording,
+  scenarioCompareConfig,
 } from '../experiments.js';
 import { Simulation } from '../engine.js';
 
@@ -288,6 +289,40 @@ test('identical configs compare clean', () => {
   assert.ok(r.match);
   assert.equal(r.digestA, r.digestB);
   assert.equal(r.firstDivergence, null);
+});
+
+test('a scenario comparison keeps the current engine knobs', () => {
+  const current = {
+    seed: 'cmp-knobs', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null,
+    nodeCount: 3, heartbeatMs: 55, keyPool: ['alpha', 'beta', 'gamma'],
+  };
+  const scenario = { label: 'clean', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null };
+  const b = scenarioCompareConfig(scenario, current);
+  assert.equal(b.seed, 'cmp-knobs', 'run B keeps the current seed');
+  assert.equal(b.nodeCount, 3, 'run B keeps the current cluster size');
+  assert.equal(b.heartbeatMs, 55);
+  assert.deepEqual(b.keyPool, ['alpha', 'beta', 'gamma']);
+  assert.deepEqual(b.faults, { drop: 0, dup: 0, delaySpike: 0 });
+  assert.deepEqual(b.schedule, []);
+  assert.equal(b.bugMode, null);
+});
+
+test('a scenario comparison isolates the condition, not the cluster size', () => {
+  // A 3-node config (as arrives from a share link or an imported recording)
+  // compared against the built-in clean scenario used to diverge at trace
+  // event 0: run B was built without the engine knobs and so ran 5 nodes.
+  const current = {
+    seed: 'cmp-nodes', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null,
+    nodeCount: 3,
+  };
+  const clean = { label: 'clean', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null };
+  const r = compareRuns(current, scenarioCompareConfig(clean, current), 2000);
+  assert.ok(r.match, `same condition and same knobs must replay identically, got divergence at ${r.firstDivergence && r.firstDivergence.index}`);
+  assert.equal(r.digestA, r.digestB);
+
+  // the bare scenario object (no knobs) is a genuinely different run
+  const bare = compareRuns(current, { ...clean, seed: 'cmp-nodes' }, 2000);
+  assert.ok(!bare.match, 'dropping the cluster size changes the run');
 });
 
 test('different seeds diverge and the first differing event is reported', () => {
