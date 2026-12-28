@@ -10,7 +10,7 @@ import {
   validateTraceFile, verifyRecording, compareRuns, engineConfigFromRecording,
   scenarioCompareConfig,
 } from '../experiments.js';
-import { Simulation } from '../engine.js';
+import { Simulation, DEFAULTS } from '../engine.js';
 
 // ---------- schedule validation ----------
 
@@ -338,6 +338,39 @@ test('different seeds diverge and the first differing event is reported', () => 
   const simB = new Simulation(b); simB.run(2000);
   for (let i = 0; i < r.firstDivergence.index; i++) {
     assert.equal(simA.trace[i].text, simB.trace[i].text);
+  }
+});
+
+test('a run that only shifts event times is not a match', () => {
+  // Same events in the same order, one election timeout a millisecond longer:
+  // the digests differ because the trace times differ. The comparison used to
+  // call this a match, printing "match" next to two different digests.
+  const base = { seed: 'cmp-timing', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null };
+  const slower = { ...base, electionMinMs: DEFAULTS.electionMinMs + 1 };
+  const r = compareRuns(base, slower, 200);
+  assert.notEqual(r.digestA, r.digestB, 'the digests already disagreed');
+  assert.ok(!r.match, 'same events at different times is not a match');
+  assert.ok(r.firstDivergence, 'the divergence must be reported');
+  const simA = new Simulation(base); simA.run(200);
+  const simB = new Simulation(slower); simB.run(200);
+  const idx = r.firstDivergence.index;
+  assert.equal(simA.trace[idx].text, simB.trace[idx].text, 'the events say the same thing');
+  assert.notEqual(simA.trace[idx].t, simB.trace[idx].t, 'and happen at different times');
+});
+
+test('match means the digests are equal, in every pairing', () => {
+  const base = { seed: 'cmp-inv', faults: { drop: 0, dup: 0, delaySpike: 0 }, schedule: [], bugMode: null };
+  const pairs = [
+    [base, base],
+    [base, { ...base, electionMinMs: DEFAULTS.electionMinMs + 1 }],
+    [base, { ...base, heartbeatMs: DEFAULTS.heartbeatMs + 5 }],
+    [base, { ...base, seed: 'cmp-inv-2' }],
+    [base, { ...base, faults: { drop: 0.2, dup: 0, delaySpike: 0 } }],
+  ];
+  for (const [a, b] of pairs) {
+    const r = compareRuns(a, b, 300);
+    assert.equal(r.match, r.digestA === r.digestB, 'match must agree with digest equality');
+    assert.equal(r.match, r.firstDivergence === null, 'a non-match must carry a divergence');
   }
 });
 
