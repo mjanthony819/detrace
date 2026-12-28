@@ -329,7 +329,8 @@ export function scenarioCompareConfig(scenario, current) {
 
 
 // Runs both configs for `steps` stepped events and finds the first recorded
-// trace event where they diverge. Returns
+// trace event where they diverge - a different kind, node, text or time.
+// match is exactly "the two digests are equal". Returns
 // { match, digestA, digestB, eventsA, eventsB, firstDivergence: null | {index, a, b} }
 export function compareRuns(cfgA, cfgB, steps = 2000) {
   const simA = new Simulation(cfgA);
@@ -340,7 +341,9 @@ export function compareRuns(cfgA, cfgB, steps = 2000) {
   let firstDivergence = null;
   for (let i = 0; i < n; i++) {
     const a = simA.trace[i], b = simB.trace[i];
-    if (a.kind !== b.kind || a.node !== b.node || a.text !== b.text) {
+    // `t` is part of the trace and part of the digest: two runs that emit the
+    // same events at different virtual times are not the same run.
+    if (a.kind !== b.kind || a.node !== b.node || a.text !== b.text || a.t !== b.t) {
       firstDivergence = {
         index: i,
         a: { t: a.t, kind: a.kind, node: a.node, text: a.text },
@@ -349,6 +352,8 @@ export function compareRuns(cfgA, cfgB, steps = 2000) {
       break;
     }
   }
+  const digestA = simA.digest();
+  const digestB = simB.digest();
   if (!firstDivergence && simA.trace.length !== simB.trace.length) {
     firstDivergence = {
       index: n,
@@ -356,10 +361,17 @@ export function compareRuns(cfgA, cfgB, steps = 2000) {
       b: simB.trace[n] ? { t: simB.trace[n].t, kind: simB.trace[n].kind, node: simB.trace[n].node, text: simB.trace[n].text } : null,
     };
   }
+  // The trace cannot show everything the digest covers (it also hashes each
+  // event's entry id), so the comparison never claims a match while the two
+  // digests disagree: "match" and two different digests in one result is the
+  // one answer this check must not give.
+  if (!firstDivergence && digestA !== digestB) {
+    firstDivergence = { index: n, a: null, b: null };
+  }
   return {
     match: firstDivergence === null,
-    digestA: simA.digest(),
-    digestB: simB.digest(),
+    digestA,
+    digestB,
     eventsA: simA.trace.length,
     eventsB: simB.trace.length,
     firstDivergence,
