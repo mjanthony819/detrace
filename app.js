@@ -312,7 +312,9 @@ function renderCluster(snap) {
     g.appendChild(label);
     const sub = el('text', {
       x: pos[i].x, y: pos[i].y + 13, 'text-anchor': 'middle',
-      'font-size': 9.5, 'font-family': 'var(--mono)',
+      // 8.2px keeps the longest sub-label ("candidate t12") inside the circle
+      // edge; at 9.5px a two-digit term ran past the stroke.
+      'font-size': 8.2, 'font-family': 'var(--mono)',
       fill: node.state === 'leader' && !node.down ? 'var(--paper)' : 'var(--ink-soft)',
     });
     sub.textContent = node.down ? 'DOWN' : `${node.state} t${node.term}`;
